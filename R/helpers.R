@@ -143,17 +143,6 @@ make_palette <- function(domain, is_k13) {
   }
 }
 
-# Format raw prediction values for country tooltips.
-format_prediction <- function(value) {
-  if (!length(value) || is.na(value) || !is.finite(value)) return("No prediction available")
-  absolute <- abs(value)
-  if (absolute > 0 && absolute < 0.001) {
-    formatC(value, format = "e", digits = 2)
-  } else {
-    formatC(value, format = "f", digits = 4)
-  }
-}
-
 # Construct a continuous HTML colour bar with family-specific tick positions.
 legend_html <- function(model_label, legend_note, domain, palette, is_k13) {
   gradient_positions <- seq(0, 1, length.out = 64)
@@ -277,7 +266,7 @@ load_observation_data <- function(path) {
   k13_all <- observations$model == "k13_all"
   k13_key <- with(
     observations[k13_all, ],
-    paste(Longitude, Latitude, year, PubMedID, sep = "|")
+    paste(Longitude, Latitude, year, sep = "|")
   )
   if (anyDuplicated(k13_key)) {
     stop("Aggregate K13 observations contain duplicate site records.", call. = FALSE)
@@ -301,23 +290,42 @@ format_count <- function(value) {
   }
 }
 
-# Build an area-based radius function and stable representative counts for one model.
+# Build a log10 radius function and logarithmically spaced legend counts.
 observation_size_scale <- function(tested) {
   tested <- tested[is.finite(tested) & tested > 0]
   if (!length(tested)) stop("No positive sample sizes are available for this model.", call. = FALSE)
 
+  minimum <- min(tested)
   maximum <- max(tested)
+  log_minimum <- log10(minimum)
+  log_maximum <- log10(maximum)
   radius <- function(values) {
-    scaled <- sqrt(pmax(values, 0) / maximum) * OBSERVATION_RADIUS_RANGE[["max"]]
-    pmin(
-      OBSERVATION_RADIUS_RANGE[["max"]],
-      pmax(OBSERVATION_RADIUS_RANGE[["min"]], scaled)
-    )
+    result <- rep(NA_real_, length(values))
+    valid <- is.finite(values) & values > 0
+    if (!any(valid)) return(result)
+
+    if (log_maximum == log_minimum) {
+      result[valid] <- mean(OBSERVATION_RADIUS_RANGE)
+      return(result)
+    }
+
+    clipped <- pmin(pmax(values[valid], minimum), maximum)
+    scaled <- (log10(clipped) - log_minimum) / (log_maximum - log_minimum)
+    result[valid] <- OBSERVATION_RADIUS_RANGE[["min"]] +
+      scaled * diff(OBSERVATION_RADIUS_RANGE)
+    result
   }
-  breaks <- unique(as.numeric(stats::quantile(
-    tested, probs = c(0.25, 0.5, 1), names = FALSE, type = 1
-  )))
-  list(radius = radius, breaks = breaks, maximum = maximum)
+  breaks <- if (minimum == maximum) {
+    minimum
+  } else {
+    unique(round(10^seq(log_minimum, log_maximum, length.out = 3)))
+  }
+  list(
+    radius = radius,
+    breaks = breaks,
+    minimum = minimum,
+    maximum = maximum
+  )
 }
 
 # Render the custom sample-size legend using the same radii as the Leaflet circles.
@@ -333,7 +341,8 @@ observation_size_legend_html <- function(size_scale) {
     collapse = ""
   )
   paste0(
-    '<div class="size-legend"><div class="size-legend__title">Number tested</div>',
+    '<div class="size-legend"><div class="size-legend__title">',
+    'Number tested <span>(log scale)</span></div>',
     rows, "</div>"
   )
 }

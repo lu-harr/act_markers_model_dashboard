@@ -14,17 +14,6 @@ for (i in seq_len(nrow(MODEL_CATALOG))) {
   )
 }
 
-# Country metadata is optional at startup so raster exploration can still load.
-metadata_state <- tryCatch(
-  list(
-    data = load_country_metadata(
-      file.path("outputs", "country_prediction_metadata.csv"), countries
-    ),
-    error = NULL
-  ),
-  error = function(error) list(data = NULL, error = conditionMessage(error))
-)
-
 # Load the prepared observation table once and retain a readable startup error if invalid.
 observation_state <- tryCatch(
   {
@@ -224,51 +213,21 @@ server <- function(input, output, session) {
     observations[keep, , drop = FALSE]
   })
 
-  # Join precomputed medians to map polygons and build safe hover labels.
-  tooltip_labels <- function(model_id, year, model_label) {
-    values <- rep(NA_real_, nrow(countries))
-    if (!is.null(metadata_state$data)) {
-      subset <- metadata_state$data[
-        metadata_state$data$model_id == model_id & metadata_state$data$year == year,
-        , drop = FALSE
-      ]
-      values <- subset$median_prediction[match(countries$country_iso3, subset$country_iso3)]
-    }
-    lapply(seq_len(nrow(countries)), function(i) {
-      htmltools::HTML(paste0(
-        '<div class="country-tooltip"><strong>',
-        htmltools::htmlEscape(countries$country_name[[i]]),
-        "</strong><span>", htmltools::htmlEscape(model_label),
-        " · ", year, "</span><span>Median prediction: <b>",
-        format_prediction(values[[i]]), "</b></span></div>"
-      ))
-    })
-  }
-
-  # Redraw supported national borders above the active prediction raster.
-  add_country_borders <- function(proxy, model_id, year, model_label) {
+  # Redraw non-interactive national borders above the active prediction raster.
+  add_country_borders <- function(proxy) {
     proxy |>
       leaflet::clearGroup("National borders") |>
       leaflet::addPolygons(
         data = countries,
-        layerId = ~country_iso3,
         group = "National borders",
         color = "#675957",
         weight = 1,
         opacity = 0.9,
-        fill = TRUE,
-        fillColor = "transparent",
-        fillOpacity = 0.01,
-        label = tooltip_labels(model_id, year, model_label),
-        labelOptions = leaflet::labelOptions(
-          direction = "auto", opacity = 1, sticky = TRUE,
-          className = "country-label"
-        ),
-        highlightOptions = leaflet::highlightOptions(
-          color = "#FDEBE8", weight = 3, opacity = 1,
-          fillOpacity = 0.08, bringToFront = TRUE
-        ),
-        options = leaflet::pathOptions(pane = "border-pane")
+        fill = FALSE,
+        options = leaflet::pathOptions(
+          pane = "border-pane",
+          interactive = FALSE
+        )
       )
   }
 
@@ -321,7 +280,7 @@ server <- function(input, output, session) {
     }
   }, ignoreInit = TRUE)
 
-  # Replace the raster, legend, and country summaries when model or year changes.
+  # Replace the raster, legend, and national borders when model or year changes.
   shiny::observeEvent(list(input$model, input$year), {
     model <- active_model()
     year <- as.integer(input$year)
@@ -355,8 +314,8 @@ server <- function(input, output, session) {
             layerId = "prediction-legend"
           )
 
-        shiny::incProgress(0.35, detail = "Updating country summaries")
-        add_country_borders(proxy, model$model_id, year, model$model_label)
+        shiny::incProgress(0.35, detail = "Updating national borders")
+        add_country_borders(proxy)
       }),
       error = function(error) {
         shiny::showNotification(conditionMessage(error), type = "error", duration = NULL)
@@ -386,6 +345,11 @@ server <- function(input, output, session) {
     domain <- model_domains[[model$model_id]]
     palette <- make_palette(domain, model$is_k13)
     size_scale <- observation_size_scale(all_model_points$Tested)
+    point_order <- order(
+      ifelse(is.finite(points$Tested), points$Tested, -Inf),
+      decreasing = TRUE
+    )
+    points <- points[point_order, , drop = FALSE]
     popups <- lapply(seq_len(nrow(points)), function(index) {
       observation_popup_html(points[index, , drop = FALSE])
     })
@@ -442,16 +406,6 @@ server <- function(input, output, session) {
       shiny::span(class = "map-status__dot"),
       shiny::strong(model$model_label),
       shiny::span(" · ", as.integer(input$year))
-    )
-  })
-
-  # Surface preprocessing problems in the sidebar without crashing the map.
-  output$metadata_notice <- shiny::renderUI({
-    if (is.null(metadata_state$error)) return(NULL)
-    shiny::div(
-      class = "metadata-warning",
-      shiny::icon("triangle-exclamation"),
-      shiny::span(metadata_state$error)
     )
   })
 

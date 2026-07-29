@@ -1,6 +1,3 @@
-# Shiny auto-sources files under R/, so run this standalone workflow only via Rscript.
-if (sys.nframe() == 0L) {
-
 library(dplyr)
 
 # for some reason Chatty G loves to mess around with paths and roots..
@@ -39,14 +36,66 @@ clean_pubmed_id <- function(values) {
   values
 }
 
+# Identify author fields that contain no usable citation text.
+is_missing_text <- function(values) {
+  values <- trimws(as.character(values))
+  is.na(values) | values == "" | tolower(values) == "null"
+}
+
+# Fill only missing K13 author fields when a populated PubMed lookup is available.
+fill_missing_authors_from_pubmed <- function(data, lookup) {
+  data |>
+    dplyr::left_join(
+      lookup |>
+        dplyr::rename(PubMed_Authors = Authors),
+      by = "PubMedID"
+    ) |>
+    dplyr::mutate(
+      Authors = dplyr::if_else(
+        !is.na(PubMedID) & is_missing_text(Authors),
+        PubMed_Authors,
+        as.character(Authors)
+      )
+    ) |>
+    dplyr::select(-PubMed_Authors)
+}
+
 # Convert a full comma-separated author list to a compact first-author citation.
+# need to do something clever here to do author lists with no commas ..
 format_first_author <- function(authors) {
   authors <- trimws(as.character(authors))
   missing <- is.na(authors) | authors == "" | tolower(authors) == "null"
-  first_author <- trimws(sub(",.*$", "", authors))
+  authors <- sub(
+    "([[:space:]]+et al[.]?)+[[:space:]]*$", "", authors,
+    ignore.case = TRUE, perl = TRUE
+  )
+  first_author <- trimws(sub("[,;].*$", "", authors))
   citation <- paste0(first_author, " et al.")
   citation[missing] <- NA_character_
   citation
+}
+
+# Collapse publication metadata into a deterministic semicolon-delimited field.
+collapse_unique_values <- function(values) {
+  values <- trimws(as.character(values))
+  values <- values[!is.na(values) & values != "" & tolower(values) != "null"]
+  values <- unique(values)
+  if (length(values)) paste(values, collapse = "; ") else NA_character_
+}
+
+# Retain one formatted author entry per publication represented in a site group.
+collapse_study_authors <- function(authors, pubmed_ids) {
+  authors <- trimws(as.character(authors))
+  pubmed_ids <- clean_pubmed_id(pubmed_ids)
+  usable <- !is.na(authors) & authors != "" & tolower(authors) != "null"
+  if (!any(usable)) return(NA_character_)
+
+  authors <- authors[usable]
+  pubmed_ids <- pubmed_ids[usable]
+  publication_key <- ifelse(
+    is.na(pubmed_ids), paste0("missing|", authors), paste0("pubmed|", pubmed_ids)
+  )
+  paste(authors[!duplicated(publication_key)], collapse = "; ")
 }
 
 # Return the first usable value in a group while preserving a missing value if none exist.
@@ -67,7 +116,7 @@ max_if_present <- function(values) {
 # Read the complete MOLDM export and retain one row for each unique publication.
 message("Reading unique MOLDM articles...")
 moldm_articles <- read_analysis_set(
-  "moldm_data.csv",
+  "moldm_data_15062026.csv",
   c("Title", "Journal", "Authors", "Year Published", "PubMedID", "uniq_id_publication")
 ) |>
   dplyr::select(
@@ -83,10 +132,38 @@ if (anyDuplicated(moldm_articles$uniq_id_publication)) {
   stop("MOLDM article metadata contains duplicate uniq_id_publication values.", call. = FALSE)
 }
 
-# Build one deterministic metadata row per PubMed ID so pfmdr joins cannot multiply rows.
-pubmed_article_lookup <- moldm_articles |>
+# if (anyDuplicated(moldm_articles$PubMedID)) {
+#   stop("MOLDM article metadata contains duplicate PubMedID values.", call. = FALSE)
+# }
+
+# Add publication metadata from the tidied K13 dataset to cover newer articles.
+marcse_articles <- read_analysis_set(
+  "tidied_k13_dashboard_data.csv",
+  c("PubMedID", "Authors")
+) |>
+  dplyr::transmute(
+    PubMedID = clean_pubmed_id(PubMedID),
+    Authors = as.character(Authors),
+    source_priority = 2L,
+    source_order = dplyr::row_number()
+  ) |>
+  dplyr::filter(!is.na(PubMedID))
+
+# Build one deterministic metadata row per PubMed ID across both article sources.
+# Prefer populated authors, then retain the original MOLDM value where both exist.
+pubmed_article_lookup <- dplyr::bind_rows(
+  moldm_articles |>
+    dplyr::transmute(
+      PubMedID,
+      Authors,
+      source_priority = 1L,
+      source_order = dplyr::row_number()
+    ),
+  marcse_articles
+) |>
   dplyr::filter(!is.na(PubMedID)) |>
-  dplyr::arrange(uniq_id_publication) |>
+  dplyr::mutate(author_missing = is_missing_text(Authors)) |>
+  dplyr::arrange(PubMedID, author_missing, source_priority, source_order) |>
   dplyr::distinct(PubMedID, .keep_all = TRUE) |>
   dplyr::select(PubMedID, Authors)
 
@@ -106,7 +183,8 @@ crt76 <- read_analysis_set(
     moldm_articles |>
       dplyr::select(uniq_id_publication, Authors, PubMedID),
     by = "uniq_id_publication"
-  )
+  ) |>
+  dplyr::mutate(Authors = format_first_author(Authors))
 
 # Link all three pfmdr loci to publication metadata using PubMed ID.
 message("Linking pfmdr analysis data...")
@@ -125,7 +203,8 @@ pfmdr <- read_analysis_set(
     ),
     Marker_details = NA_character_
   ) |>
-  dplyr::left_join(pubmed_article_lookup, by = "PubMedID")
+  dplyr::left_join(pubmed_article_lookup, by = "PubMedID") |>
+  dplyr::mutate(Authors = format_first_author(Authors))
 
 # Recreate the aggregate K13 analysis set while keeping one record per sampled site.
 message("Preparing aggregate K13 analysis data...")
@@ -136,7 +215,11 @@ k13_source <- read_analysis_set(
     "mutant", "Present", "Tested"
   )
 ) |>
-  dplyr::mutate(PubMedID = clean_pubmed_id(PubMedID)) |>
+  dplyr::mutate(
+    PubMedID = clean_pubmed_id(PubMedID)
+  ) |>
+  fill_missing_authors_from_pubmed(pubmed_article_lookup) |>
+  dplyr::mutate(Authors = format_first_author(Authors)) |>
   dplyr::filter(mutant | Marker == "wildtype")
 
 k13_mutants <- k13_source |>
@@ -154,8 +237,9 @@ k13_wildtypes <- k13_source |>
     Present = 0
   )
 
-# First consolidate repeated rows for the same marker, then calculate site-level totals.
-k13_marker_level <- dplyr::bind_rows(k13_mutants, k13_wildtypes) |>
+
+k13_all <- dplyr::bind_rows(k13_mutants, k13_wildtypes) |>
+  # First, consolidate repeated rows for the same marker,
   dplyr::group_by(Longitude, Latitude, year, PubMedID, Marker) |>
   dplyr::summarise(
     Present = sum_if_present(Present),
@@ -166,21 +250,21 @@ k13_marker_level <- dplyr::bind_rows(k13_mutants, k13_wildtypes) |>
   dplyr::arrange(Longitude, Latitude, year, PubMedID, Marker) |>
   dplyr::mutate(
     Marker_detail = paste0(Marker, " - Present: ", Present, "; Tested: ", Tested)
-  )
-
-k13_all <- k13_marker_level |>
-  dplyr::group_by(Longitude, Latitude, year, PubMedID) |>
+  ) |>
+  # Second, calculate site-level totals.
+  dplyr::group_by(Longitude, Latitude, year) |>
   dplyr::summarise(
     model = "k13_all",
-    Marker = paste(Marker, collapse = "; "),
+    Marker = paste(unique(Marker), collapse = "; "),
     Present = sum_if_present(Present),
     Tested = max_if_present(Tested),
-    Authors = first_non_missing(Authors),
-    Marker_details = paste(Marker_detail, collapse = " | "),
+    Authors = collapse_study_authors(Authors, PubMedID),
+    PubMedID = collapse_unique_values(PubMedID),
+    Marker_details = paste(unique(Marker_detail), collapse = " | "),
     .groups = "drop"
   )
 
-# Read each K13 SNP analysis set directly because it already contains article metadata.
+# K13 SNP filenames
 k13_snp_files <- c(
   A675V = "moldm_marcse_k13snp_A675V.csv",
   C469Y = "moldm_marcse_k13snp_C469Y.csv",
@@ -189,13 +273,19 @@ k13_snp_files <- c(
   R622I = "moldm_marcse_k13snp_R622I.csv"
 )
 
+# Read each K13 SNP analysis set directly because it already contains
+# article metadata.
 k13_snps <- lapply(names(k13_snp_files), function(marker) {
   read_analysis_set(
     k13_snp_files[[marker]],
     c("Longitude", "Latitude", "year", "Present", "Tested", "Authors", "PubMedID")
   ) |>
     dplyr::mutate(
-      PubMedID = clean_pubmed_id(PubMedID),
+      PubMedID = clean_pubmed_id(PubMedID)
+    ) |>
+    fill_missing_authors_from_pubmed(pubmed_article_lookup) |>
+    dplyr::mutate(
+      Authors = format_first_author(Authors),
       model = paste0("k13_", marker),
       Marker = marker,
       Marker_details = NA_character_
@@ -219,7 +309,6 @@ moldm_reorged <- dplyr::bind_rows(analysis_sets) |>
       as.numeric(Present) / as.numeric(Tested),
       NA_real_
     ),
-    Authors = format_first_author(Authors),
     PubMedID = clean_pubmed_id(PubMedID)
   ) |>
   dplyr::select(
@@ -252,10 +341,10 @@ if (any(abs(moldm_reorged$Prevalence[valid_tested] - expected_prevalence) > 1e-1
 }
 k13_site_key <- with(
   moldm_reorged[moldm_reorged$model == "k13_all", ],
-  paste(Longitude, Latitude, year, PubMedID, sep = "|")
+  paste(Longitude, Latitude, year, sep = "|")
 )
 if (anyDuplicated(k13_site_key)) {
-  stop("Aggregate K13 data contain duplicate site/year/publication records.", call. = FALSE)
+  stop("Aggregate K13 data contain duplicate site/year records.", call. = FALSE)
 }
 
 # Write atomically so a failed run cannot leave a partial output CSV.
@@ -268,5 +357,3 @@ if (!file.rename(temporary_path, output_path)) {
 }
 
 message(sprintf("Wrote %s rows to %s", nrow(moldm_reorged), output_path))
-
-}
