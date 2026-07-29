@@ -147,7 +147,28 @@ ui <- shiny::fluidPage(
         id = "map-shell",
         class = "map-shell",
         leaflet::leafletOutput("prediction_map", width = "100%", height = "100%"),
-        shiny::uiOutput("map_status")
+        shiny::uiOutput("map_status"),
+        shiny::div(
+          class = "map-info-controls",
+          shiny::conditionalPanel(
+            condition = "input.model === 'k13_all'",
+            class = "map-info-k13",
+            shiny::actionButton(
+              "show_k13_info", "K13 aggregate",
+              icon = shiny::icon("circle-info"),
+              class = "map-info-button map-info-button--k13",
+              title = "About the Kelch 13-aggregate model",
+              `aria-label` = "About the Kelch 13-aggregate model"
+            )
+          ),
+          shiny::actionButton(
+            "show_dashboard_info", NULL,
+            icon = shiny::icon("circle-info"),
+            class = "map-info-button map-info-button--general",
+            title = "About this dashboard",
+            `aria-label` = "About this dashboard"
+          )
+        )
       )
     )
   )
@@ -610,6 +631,113 @@ server <- function(input, output, session) {
       shiny::strong(model$model_label),
       shiny::span(" · ", as.integer(input$year))
     )
+  })
+
+  # Open the general dashboard guide from the map information control.
+  shiny::observeEvent(input$show_dashboard_info, {
+    publication_link <- shiny::tags$a(
+      "(Harrison et al., 2026)",
+      href = "https://doi.org/10.64898/2026.03.03.26347488",
+      target = "_blank", rel = "noopener noreferrer"
+    )
+    model_items <- lapply(
+      MODEL_CATALOG$model_label,
+      function(label) shiny::tags$li(label)
+    )
+
+    shiny::showModal(shiny::modalDialog(
+      title = "MARC SE-Africa molecular surveillance model and data dashboard",
+      shiny::div(
+        class = "dashboard-info-modal",
+        shiny::p(
+          "Use the dashboard to explore the models described in ",
+          shiny::tags$i("Estimating the changing prevalence of molecular markers of artemisinin partial resistance in Plasmodium falciparum malaria in Sub-Saharan Africa"),
+          publication_link,
+          ". There are ten spatiotemporal models in the dashboard:"
+        ),
+        shiny::tags$ul(class = "dashboard-info-modal__models", model_items),
+        shiny::h3("In the toolbar"),
+        shiny::tags$ol(
+          shiny::tags$li("Select the model to view from the drop-down menu."),
+          shiny::tags$li("Select the model prediction year to show from the slider."),
+          shiny::tags$li(
+            "Select “Show data” to map the molecular surveillance data the models were fitted to.",
+            shiny::tags$ul(
+              shiny::tags$li("Click on data points in the map to see further detail about the data.")
+            )
+          ),
+          shiny::tags$li(
+            "Select a country under the “Country profile” drop-down menu to zoom the map and view the country-level model summary."
+          ),
+          shiny::tags$li("Control the basemap and location labelling."),
+          shiny::tags$li("Save the map currently shown as a .png.")
+        ),
+        shiny::p(
+          "The data informing the models are from the ",
+          shiny::tags$a(
+            "IDDO/WWARN Molecular Surveyor database",
+            href = "https://surveyor.iddo.org",
+            target = "_blank", rel = "noopener noreferrer"
+          ),
+          " and the ",
+          shiny::tags$a(
+            "MARC SE-Africa antimalarial resistance dashboard",
+            href = "https://doi.org/10.1371/journal.pdig.0000743",
+            target = "_blank", rel = "noopener noreferrer"
+          ),
+          " and can be downloaded from those sources. The model prediction surfaces are available on ",
+          shiny::tags$a(
+            "Zenodo",
+            href = "https://zenodo.org/records/19049858",
+            target = "_blank", rel = "noopener noreferrer"
+          ),
+          "."
+        )
+      ),
+      size = "l",
+      easyClose = TRUE,
+      footer = shiny::modalButton("Close")
+    ))
+  })
+
+  # Explain the marker composition of the aggregate Kelch 13 model.
+  shiny::observeEvent(input$show_k13_info, {
+    shiny::showModal(shiny::modalDialog(
+      title = "ART-associated Kelch 13 markers aggregate model",
+      shiny::div(
+        class = "dashboard-info-modal",
+        shiny::p(
+          "Markers were included in the model according to the ",
+          shiny::tags$a(
+            "WHO Compendium of molecular markers for antimalarial drug resistance",
+            href = "https://www.who.int/tools/compendium-of-molecular-markers-for-antimalarial-drug-resistance",
+            target = "_blank", rel = "noopener noreferrer"
+          ),
+          "."
+        ),
+        shiny::tags$ul(
+          shiny::tags$li(
+            shiny::tags$strong("Validated: "),
+            "F446I, N458Y, C469Y, M476I, Y493H, G533S, R539T, I543T, P553L, R561H, P574L, C580Y, R622I, A675V"
+          ),
+          shiny::tags$li(
+            shiny::tags$strong("Candidate: "),
+            "E252Q, P441L, C469F, N537I, G538V, V568G"
+          ),
+          shiny::tags$li(
+            "(“Potential” markers are excluded due to less evidence of association with ART-R/low prevalence.)"
+          )
+        ),
+        shiny::p(
+          "Where all codons >440 were sequenced and no validated or candidate mutations were identified, testing is shown in the map as ",
+          shiny::tags$q("Any WHO-listed"),
+          ", with Present = 0."
+        )
+      ),
+      size = "l",
+      easyClose = TRUE,
+      footer = shiny::modalButton("Close")
+    ))
   })
 
   # Forward client-side screenshot errors through Shiny notifications.
