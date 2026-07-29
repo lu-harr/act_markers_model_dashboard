@@ -82,6 +82,87 @@ body {
   margin-bottom: 18px;
 }
 
+.country-profile {
+  padding: 13px 12px 10px;
+  margin: -7px 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 250, 250, 0.75);
+}
+
+.country-profile__heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.country-profile__heading h2,
+.country-profile > h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.country-profile__heading > span {
+  color: var(--muted);
+  font-size: 0.62rem;
+  text-align: right;
+}
+
+.country-profile__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.country-profile__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.country-profile__legend-item > span {
+  width: 15px;
+  height: 2px;
+  border-radius: 2px;
+  background: #9b8d8a;
+}
+
+.country-profile__legend-item.is-country > span {
+  height: 3px;
+  background: var(--accent);
+}
+
+.country-profile__legend-item.is-observation > span {
+  width: 7px;
+  height: 7px;
+  border: 0.75px solid var(--ink);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.country-profile .shiny-plot-output {
+  width: 100% !important;
+}
+
+.country-profile__note,
+.country-profile__empty {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 0.64rem;
+  line-height: 1.4;
+}
+
+.country-profile__empty {
+  margin-top: 7px;
+}
+
 .controls label.control-label,
 .controls .control-label {
   margin-bottom: 7px;

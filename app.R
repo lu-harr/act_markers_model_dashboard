@@ -14,10 +14,23 @@ for (i in seq_len(nrow(MODEL_CATALOG))) {
   )
 }
 
+# Load the precomputed country prediction grid once for profile charts.
+country_metadata_state <- tryCatch(
+  {
+    data <- load_country_metadata(
+      file.path("outputs", "country_prediction_metadata.csv"),
+      countries
+    )
+    list(data = data, error = NULL)
+  },
+  error = function(error) list(data = NULL, error = conditionMessage(error))
+)
+
 # Load the prepared observation table once and retain a readable startup error if invalid.
 observation_state <- tryCatch(
   {
     data <- load_observation_data(file.path("data", "moldm_reorged.csv"))
+    data <- link_observations_to_countries(data, countries)
     missing_coordinates <- attr(data, "missing_coordinate_count")
     if (missing_coordinates > 0) {
       message(
@@ -101,10 +114,11 @@ ui <- shiny::fluidPage(
           )
         ),
         shiny::selectizeInput(
-          "country", "Zoom to country", choices = country_choices,
+          "country", "Country profile", choices = country_choices,
           selected = "ALL", options = list(placeholder = "Choose a country"),
           width = "100%"
         ),
+        shiny::uiOutput("country_profile_panel"),
         shiny::selectInput(
           "basemap", "Basemap",
           choices = c("Light map" = "CartoDB.PositronNoLabels", "Street map" = "OpenStreetMap.Mapnik"),
@@ -231,6 +245,28 @@ server <- function(input, output, session) {
       )
   }
 
+  # Draw the active country above the standard national-border layer.
+  add_selected_country_border <- function(proxy, country_iso3) {
+    proxy <- proxy |> leaflet::clearGroup("Selected country")
+    if (identical(country_iso3, "ALL")) return(proxy)
+
+    selected <- countries[countries$country_iso3 == country_iso3, ]
+    if (nrow(selected) != 1L) return(proxy)
+    proxy |>
+      leaflet::addPolygons(
+        data = selected,
+        group = "Selected country",
+        color = "#9D2123",
+        weight = 4,
+        opacity = 1,
+        fill = FALSE,
+        options = leaflet::pathOptions(
+          pane = "selected-border-pane",
+          interactive = FALSE
+        )
+      )
+  }
+
   # Build an unrestricted world map, initially centred on Africa.
   output$prediction_map <- leaflet::renderLeaflet({
     leaflet::leaflet(options = leaflet::leafletOptions(
@@ -238,6 +274,7 @@ server <- function(input, output, session) {
     )) |>
       leaflet::addMapPane("prediction-pane", zIndex = 250) |>
       leaflet::addMapPane("border-pane", zIndex = 410) |>
+      leaflet::addMapPane("selected-border-pane", zIndex = 420) |>
       leaflet::addMapPane("labels", zIndex = 416) |>
       leaflet::addMapPane("observation-pane", zIndex = 440) |>
       leaflet::addProviderTiles(
@@ -323,7 +360,7 @@ server <- function(input, output, session) {
     )
   }, ignoreInit = FALSE)
 
-  # Replace observational circles and their size legend when data controls change.
+  # Replace all map observations using the standard prevalence-coloured styling.
   shiny::observe({
     visible <- data_visible()
     model <- active_model()
@@ -345,6 +382,7 @@ server <- function(input, output, session) {
     domain <- model_domains[[model$model_id]]
     palette <- make_palette(domain, model$is_k13)
     size_scale <- observation_size_scale(all_model_points$Tested)
+
     point_order <- order(
       ifelse(is.finite(points$Tested), points$Tested, -Inf),
       decreasing = TRUE
@@ -383,7 +421,7 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$country, {
     proxy <- leaflet::leafletProxy("prediction_map")
     if (identical(input$country, "ALL")) {
-      proxy |>
+      add_selected_country_border(proxy, input$country) |>
         leaflet::setView(
           lng = INITIAL_MAP_VIEW[["lng"]],
           lat = INITIAL_MAP_VIEW[["lat"]],
@@ -393,10 +431,175 @@ server <- function(input, output, session) {
       selected <- countries[countries$country_iso3 == input$country, ]
       shiny::req(nrow(selected) == 1L)
       bounds <- sf::st_bbox(selected)
-      proxy |>
+      add_selected_country_border(proxy, input$country) |>
         leaflet::fitBounds(bounds[["xmin"]], bounds[["ymin"]], bounds[["xmax"]], bounds[["ymax"]])
     }
   }, ignoreInit = TRUE)
+
+  # Assemble country predictions and the median prediction across included countries.
+  country_profile_data <- shiny::reactive({
+    shiny::req(!identical(input$country, "ALL"), is.null(country_metadata_state$error))
+    model_metadata <- country_metadata_state$data[
+      country_metadata_state$data$model_id == input$model,
+      , drop = FALSE
+    ]
+    africa <- stats::aggregate(
+      model_metadata$median_prediction,
+      by = list(year = model_metadata$year),
+      FUN = stats::median,
+      na.rm = TRUE
+    )
+    names(africa)[[2]] <- "median_prediction"
+
+    list(
+      country = model_metadata[
+        model_metadata$country_iso3 %in% input$country,
+        c("year", "median_prediction"),
+        drop = FALSE
+      ],
+      africa = africa[order(africa$year), , drop = FALSE]
+    )
+  })
+
+  # Use the active map-data filter for hollow observations in the profile chart.
+  country_profile_observations <- shiny::reactive({
+    if (
+      identical(input$country, "ALL") ||
+        !data_visible() ||
+        !is.null(observation_state$error)
+    ) {
+      return(data.frame())
+    }
+    points <- active_observations()
+    points[
+      points$country_iso3 %in% input$country &
+        is.finite(points$Prevalence) &
+        is.finite(points$Tested) &
+        points$Tested > 0,
+      ,
+      drop = FALSE
+    ]
+  })
+
+  output$country_profile_panel <- shiny::renderUI({
+    if (identical(input$country, "ALL")) return(NULL)
+    selected <- countries[countries$country_iso3 == input$country, ]
+    shiny::req(nrow(selected) == 1L)
+
+    if (!is.null(country_metadata_state$error)) {
+      return(shiny::div(
+        class = "country-profile",
+        shiny::h2(selected$country_name),
+        shiny::p(class = "country-profile__empty", country_metadata_state$error)
+      ))
+    }
+
+    profile <- country_profile_data()
+    profile_observations <- country_profile_observations()
+    if (!nrow(profile$country) || !any(is.finite(profile$country$median_prediction))) {
+      return(shiny::div(
+        class = "country-profile",
+        shiny::h2(selected$country_name),
+        shiny::p(
+          class = "country-profile__empty",
+          "No model predictions are available for this marker."
+        )
+      ))
+    }
+
+    shiny::div(
+      class = "country-profile",
+      shiny::div(
+        class = "country-profile__heading",
+        shiny::h2(selected$country_name),
+        shiny::span("Median model prediction")
+      ),
+      shiny::div(
+        class = "country-profile__legend",
+        shiny::span(
+          class = "country-profile__legend-item is-country",
+          shiny::span(), selected$country_name
+        ),
+        shiny::span(
+          class = "country-profile__legend-item is-africa",
+          shiny::span(), "Africa"
+        ),
+        if (nrow(profile_observations)) {
+          shiny::span(
+            class = "country-profile__legend-item is-observation",
+            shiny::span(), "Observations"
+          )
+        }
+      ),
+      shiny::plotOutput("country_profile_plot", height = "190px"),
+      shiny::p(
+        class = "country-profile__note",
+        "Lines are predictions; uniform hollow circles are filtered observations."
+      )
+    )
+  })
+
+  output$country_profile_plot <- shiny::renderPlot({
+    profile <- country_profile_data()
+    profile_observations <- country_profile_observations()
+    shiny::req(nrow(profile$country))
+    model <- active_model()
+    years <- sort(unique(c(profile$country$year, profile$africa$year)))
+    country_values <- profile$country$median_prediction[
+      match(years, profile$country$year)
+    ]
+    africa_values <- profile$africa$median_prediction[
+      match(years, profile$africa$year)
+    ]
+    y_max <- if (isTRUE(model$is_k13)) 0.6 else 1
+    y_breaks <- if (isTRUE(model$is_k13)) {
+      seq(0, 0.6, by = 0.1)
+    } else {
+      seq(0, 1, by = 0.25)
+    }
+    x_range <- range(years)
+    if (nrow(profile_observations)) {
+      x_range <- range(c(x_range, profile_observations$year), na.rm = TRUE)
+    }
+
+    graphics::par(
+      mar = c(3.2, 3.8, 0.5, 0.7),
+      mgp = c(2.1, 0.55, 0),
+      tcl = -0.25,
+      family = "sans",
+      cex.axis = 0.72,
+      cex.lab = 0.76
+    )
+    graphics::plot(
+      x_range, c(0, y_max),
+      type = "n", xlab = "Year", ylab = "Model prevalence",
+      axes = FALSE, xaxs = "i", yaxs = "i"
+    )
+    graphics::abline(h = y_breaks, col = "#E6D5D2", lwd = 0.8)
+    graphics::axis(
+      1, at = pretty(range(years), n = 4),
+      col = "#BDA7A3", col.axis = "#675957"
+    )
+    graphics::axis(
+      2, at = y_breaks,
+      labels = paste0(round(y_breaks * 100), "%"),
+      las = 1, col = "#BDA7A3", col.axis = "#675957"
+    )
+    graphics::lines(years, africa_values, col = "#9B8D8A", lwd = 2)
+    graphics::lines(years, country_values, col = "#9D2123", lwd = 2.4)
+
+    if (nrow(profile_observations)) {
+      graphics::points(
+        profile_observations$year,
+        profile_observations$Prevalence,
+        pch = 21,
+        cex = 0.58,
+        col = "#675957",
+        bg = NA,
+        lwd = 0.65
+      )
+    }
+  }, bg = "transparent", res = 120)
 
   # Keep the floating model/year status synchronized with the active controls.
   output$map_status <- shiny::renderUI({

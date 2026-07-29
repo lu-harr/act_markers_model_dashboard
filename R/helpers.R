@@ -280,6 +280,29 @@ load_observation_data <- function(path) {
   observations
 }
 
+# Assign mappable observations to the included African country polygons.
+link_observations_to_countries <- function(observations, countries) {
+  observations$country_iso3 <- NA_character_
+  mappable <- is.finite(observations$Longitude) & is.finite(observations$Latitude)
+  if (!any(mappable)) return(observations)
+
+  points <- sf::st_as_sf(
+    observations[mappable, , drop = FALSE],
+    coords = c("Longitude", "Latitude"),
+    crs = 4326,
+    remove = FALSE
+  )
+  matches <- sf::st_intersects(points, countries)
+  observations$country_iso3[mappable] <- vapply(
+    matches,
+    function(indices) {
+      if (!length(indices)) NA_character_ else countries$country_iso3[[indices[[1]]]]
+    },
+    character(1)
+  )
+  observations
+}
+
 # Format integer-like sample counts without unnecessary decimal places.
 format_count <- function(value) {
   if (!length(value) || is.na(value) || !is.finite(value)) return("Not available")
@@ -342,7 +365,7 @@ observation_size_legend_html <- function(size_scale) {
   )
   paste0(
     '<div class="size-legend"><div class="size-legend__title">',
-    'Number tested <span>(log scale)</span></div>',
+    'Number tested</div>',
     rows, "</div>"
   )
 }
