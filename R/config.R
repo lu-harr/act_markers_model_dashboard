@@ -46,7 +46,7 @@ MODEL_CATALOG <- data.frame(
 # Packages required when the interactive dashboard starts.
 REQUIRED_PACKAGES <- c(
   "shiny", "bslib", "leaflet", "terra", "sf", "rnaturalearth",
-  "rnaturalearthdata", "viridisLite", "htmltools", "iddoPal", "dplyr"
+  "rnaturalearthdata", "viridisLite", "htmltools", "dplyr"
 )
 
 # Initial camera position; users can zoom out to the unrestricted global map.

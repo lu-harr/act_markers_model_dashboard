@@ -41,3 +41,33 @@ shiny::runApp()
 ```
 
 The dashboard validates all raster stacks and the country-metadata CSV at startup. If the CSV is missing or invalid, predictions still render, but country tooltips report that no prediction is available and the sidebar shows the preprocessing command.
+
+## Deploy to Posit Connect
+
+`R_preamble/deploy_app.R` deploys the app with `rsconnect` and, optionally, assigns it a vanity (custom) URL. Install `rsconnect` (and `connectapi`, only if you want a vanity URL) once:
+
+```r
+install.packages(c("rsconnect", "connectapi"))
+```
+
+Set credentials via environment variables rather than hard-coding them (e.g. in an untracked `.Renviron`):
+
+```sh
+export CONNECT_SERVER="https://connect.example.org"
+export CONNECT_API_KEY="..."
+
+# Optional
+export CONNECT_APP_NAME="marcse-dashboard"       # stable ID reused on redeploys
+export CONNECT_APP_TITLE="MARC SE-Africa molecular surveillance model and data dashboard"
+export CONNECT_VANITY_URL="marcse-dashboard"     # e.g. https://connect.example.org/marcse-dashboard/
+```
+
+Then, from the project root:
+
+```sh
+Rscript R_preamble/deploy_app.R
+```
+
+The script registers the server/account with `rsconnect` if needed, deploys `app.R` along with `data/` and `outputs/` (the precomputed rasters and CSVs the app reads at startup), and — if `CONNECT_VANITY_URL` is set and available — assigns that path via `connectapi`, since `rsconnect` itself has no vanity URL support. If the requested path is already taken, the deploy still succeeds; the script just leaves the existing content URL unchanged and tells you so.
+
+`.rscignore` excludes `R_preamble/`, `R/edit_data.R`, `README.md`, and `PROMPT.md` from the deployment bundle, since none of them are needed by the running app.

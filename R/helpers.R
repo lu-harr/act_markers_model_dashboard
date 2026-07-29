@@ -112,6 +112,7 @@ model_domain <- function(raster, is_k13) {
   list(min = PARTNER_DRUG_COLOUR_DOMAIN[["min"]], max = PARTNER_DRUG_COLOUR_DOMAIN[["max"]])
 }
 
+
 # Build a clipping palette function while leaving source prediction values intact.
 make_palette <- function(domain, is_k13) {
   if (is_k13) {
@@ -128,8 +129,10 @@ make_palette <- function(domain, is_k13) {
       colours
     }
   } else {
+    # iddoPal::iddo_palettes_sequential$BlGyRd
     partner_palette <- leaflet::colorNumeric(
-      palette = as.vector(iddoPal::iddo_palettes_sequential$BlGyRd),
+      palette = c( "#1481E7", "#14B1E7", "#6ECAEF", "#ACE1F6", "grey80",
+                   "#F19BA0", "#E7515A", "#E31B23", "#A7010C"),
       domain = c(domain$min, domain$max),
       na.color = "transparent"
     )
