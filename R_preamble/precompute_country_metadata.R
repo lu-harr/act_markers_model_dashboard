@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Shiny sources every file under R/, so execute this workflow only when called directly.
+# Standalone preprocessing script: run only when invoked directly via Rscript.
 if (sys.nframe() == 0L) {
 
 # Resolve the repository root independently of the caller's working directory.

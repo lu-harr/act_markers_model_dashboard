@@ -25,7 +25,7 @@ The app uses public basemap tiles and Google Fonts, so those visual features req
 From the project root, run:
 
 ```sh
-Rscript R/precompute_country_metadata.R
+Rscript R_preamble/precompute_country_metadata.R
 ```
 
 This validates every model stack and writes `outputs/country_prediction_metadata.csv`. It calculates an area-weighted median using the fraction of each boundary cell covered by the country. Algeria, Egypt, Libya, Morocco, Tunisia, and Western Sahara are deliberately excluded from both the output and the dashboard boundary layer. The calculation reads large raster stacks and can take several minutes.

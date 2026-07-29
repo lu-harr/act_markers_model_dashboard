@@ -186,7 +186,7 @@ legend_html <- function(model_label, legend_note, domain, palette, is_k13) {
 load_country_metadata <- function(path, countries) {
   if (!file.exists(path)) {
     stop(
-      "Country metadata is missing. Run: Rscript R/precompute_country_metadata.R",
+      "Country metadata is missing. Run: Rscript R_preamble/precompute_country_metadata.R",
       call. = FALSE
     )
   }
@@ -221,11 +221,127 @@ load_country_metadata <- function(path, countries) {
   metadata
 }
 
+# Read and validate the lookup used to serve precomputed national raster stacks.
+load_country_raster_manifest <- function(path, raster_root, countries) {
+  if (!file.exists(path)) {
+    message("here")
+    stop(
+      "National raster manifest is missing. Run: ",
+      "Rscript R_preamble/precompute_country_prediction_rasters.R",
+      call. = FALSE
+    )
+  }
+  message("Here")
+  if (!dir.exists(raster_root)) {
+    stop("National raster directory is missing: ", raster_root, call. = FALSE)
+  }
+
+  manifest <- utils::read.csv(
+    path, stringsAsFactors = FALSE, na.strings = c("NA", "")
+  )
+  required <- c(
+    "model_id", "model_label", "country_iso3", "country_name",
+    "first_year", "last_year", "n_layers", "relative_path",
+    "download_name", "file_size_bytes", "md5"
+  )
+  absent <- setdiff(required, names(manifest))
+  if (length(absent)) {
+    stop(
+      "National raster manifest is missing columns: ",
+      paste(absent, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  if (!nrow(manifest)) stop("National raster manifest is empty.", call. = FALSE)
+
+  integer_columns <- c("first_year", "last_year", "n_layers")
+  for (column in integer_columns) manifest[[column]] <- as.integer(manifest[[column]])
+  manifest$file_size_bytes <- as.numeric(manifest$file_size_bytes)
+  key <- paste(manifest$model_id, manifest$country_iso3, sep = "|")
+  if (anyNA(manifest[c("model_id", "country_iso3", "relative_path", "download_name")])) {
+    stop("National raster manifest contains missing lookup fields.", call. = FALSE)
+  }
+  if (anyDuplicated(key)) {
+    stop("National raster manifest contains duplicate model/country keys.", call. = FALSE)
+  }
+  if (
+    any(!manifest$model_id %in% MODEL_CATALOG$model_id) ||
+      any(!manifest$country_iso3 %in% countries$country_iso3)
+  ) {
+    stop("National raster manifest contains unexpected model or country IDs.", call. = FALSE)
+  }
+
+  expected_model_labels <- MODEL_CATALOG$model_label[
+    match(manifest$model_id, MODEL_CATALOG$model_id)
+  ]
+  expected_country_names <- countries$country_name[
+    match(manifest$country_iso3, countries$country_iso3)
+  ]
+  manifest_country_names <- iconv(
+    manifest$country_name, from = "UTF-8", to = "UTF-8"
+  )
+  expected_country_names <- iconv(
+    expected_country_names, from = "UTF-8", to = "UTF-8"
+  )
+  if (
+    any(manifest$model_label != expected_model_labels) ||
+      anyNA(manifest_country_names) ||
+      anyNA(expected_country_names) ||
+      any(manifest_country_names != expected_country_names)
+  ) {
+    stop("National raster manifest labels do not match the dashboard catalogue.", call. = FALSE)
+  }
+  if (
+    any(manifest$first_year != min(EXPECTED_YEARS)) ||
+      any(manifest$last_year != max(EXPECTED_YEARS)) ||
+      any(manifest$n_layers != length(EXPECTED_YEARS))
+  ) {
+    stop("National raster manifest has invalid temporal coverage.", call. = FALSE)
+  }
+  if (
+    any(!grepl("^[A-Za-z0-9_.-]+[.]tif$", manifest$download_name)) ||
+      any(basename(manifest$relative_path) != manifest$download_name)
+  ) {
+    stop("National raster manifest contains an unsafe download filename.", call. = FALSE)
+  }
+  if (
+    any(!is.finite(manifest$file_size_bytes) | manifest$file_size_bytes <= 0) ||
+      any(!grepl("^[0-9a-fA-F]{32}$", manifest$md5))
+  ) {
+    stop("National raster manifest contains an invalid file size or checksum.", call. = FALSE)
+  }
+
+  normalized_root <- normalizePath(
+    raster_root, winslash = "/", mustWork = TRUE
+  )
+  absolute_paths <- vapply(
+    manifest$relative_path,
+    function(relative_path) {
+      normalizePath(relative_path, winslash = "/", mustWork = TRUE)
+    },
+    character(1)
+  )
+  inside_root <- startsWith(
+    absolute_paths,
+    paste0(normalized_root, "/")
+  )
+  if (any(!inside_root)) {
+    stop("National raster manifest resolves outside its output directory.", call. = FALSE)
+  }
+  actual_sizes <- as.numeric(file.info(absolute_paths)$size)
+  if (any(!is.finite(actual_sizes)) || any(actual_sizes != manifest$file_size_bytes)) {
+    stop("National raster file sizes do not match the manifest.", call. = FALSE)
+  }
+
+  manifest$absolute_path <- unname(absolute_paths)
+  manifest[order(manifest$model_id, manifest$country_iso3), , drop = FALSE]
+}
+
 # Load and validate the preprocessed observational records used by the point layer.
 load_observation_data <- function(path) {
   if (!file.exists(path)) {
     stop(
-      "Observation data are missing. Run: Rscript R/link_analysis_data_to_metadata.R",
+      "Observation data are missing. Run: Rscript R_preamble/link_analysis_data_to_metadata.R",
       call. = FALSE
     )
   }

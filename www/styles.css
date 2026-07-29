@@ -260,6 +260,48 @@ body {
   transform: translateY(-1px);
 }
 
+.national-raster-download {
+  margin-top: 10px;
+}
+
+.btn-national-raster {
+  display: inline-flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: rgba(157, 33, 35, 0.06);
+  color: var(--accent-dark);
+  font-size: 0.76rem;
+  font-weight: 750;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+.btn-national-raster:hover,
+.btn-national-raster:focus {
+  border-color: var(--accent-dark);
+  background: rgba(157, 33, 35, 0.12);
+  color: var(--accent-dark);
+}
+
+.national-raster-download--unavailable .btn-national-raster {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.national-raster-download--unavailable p {
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+  line-height: 1.35;
+}
+
 .panel-footer {
   margin-top: auto;
   padding-top: 22px;

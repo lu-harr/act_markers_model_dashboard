@@ -26,6 +26,20 @@ country_metadata_state <- tryCatch(
   error = function(error) list(data = NULL, error = conditionMessage(error))
 )
 
+# Load the precomputed national raster lookup once for direct file downloads.
+country_raster_state <- tryCatch(
+  {
+    raster_root <- file.path("outputs", "country_prediction_rasters")
+    data <- load_country_raster_manifest(
+      file.path(raster_root, "manifest.csv"),
+      raster_root,
+      countries
+    )
+    list(data = data, error = NULL)
+  },
+  error = function(error) list(data = NULL, error = conditionMessage(error))
+)
+
 # Load the prepared observation table once and retain a readable startup error if invalid.
 observation_state <- tryCatch(
   {
@@ -133,7 +147,8 @@ ui <- shiny::fluidPage(
         shiny::actionButton(
           "download_map", "Save map as PNG",
           icon = shiny::icon("camera"), class = "btn-screenshot", width = "100%"
-        )
+        ),
+        shiny::uiOutput("country_raster_download_ui")
       ) #,
       # shiny::div(
       #   class = "panel-footer",
@@ -179,6 +194,107 @@ server <- function(input, output, session) {
   raster_cache <- new.env(parent = emptyenv())
   cache_order <- character()
   cache_limit <- 4L
+
+  # Resolve one precomputed national raster without performing geoprocessing.
+  country_raster_download <- shiny::reactive({
+    if (is.null(input$country) || identical(input$country, "ALL")) {
+      return(list(data = NULL, error = NULL))
+    }
+    if (!is.null(country_raster_state$error)) {
+      return(list(data = NULL, error = country_raster_state$error))
+    }
+
+    row <- country_raster_state$data[
+      country_raster_state$data$model_id == input$model &
+        country_raster_state$data$country_iso3 == input$country,
+      ,
+      drop = FALSE
+    ]
+    if (nrow(row) != 1L) {
+      return(list(
+        data = NULL,
+        error = "National annual predictions are unavailable for this model and country."
+      ))
+    }
+    if (!file.exists(row$absolute_path[[1]])) {
+      return(list(
+        data = NULL,
+        error = "The national prediction raster file is no longer available."
+      ))
+    }
+    list(data = row, error = NULL)
+  })
+
+  # Show an active download or a clear unavailable state only for country profiles.
+  output$country_raster_download_ui <- shiny::renderUI({
+    if (is.null(input$country) || identical(input$country, "ALL")) return(NULL)
+    download <- country_raster_download()
+
+    if (!is.null(download$error)) {
+      return(shiny::div(
+        class = "national-raster-download national-raster-download--unavailable",
+        shiny::tags$button(
+          type = "button",
+          class = "btn btn-national-raster",
+          disabled = "disabled",
+          shiny::icon("download"),
+          shiny::span("Download national annual predictions rasters")
+        ),
+        shiny::p(download$error)
+      ))
+    }
+
+    shiny::div(
+      class = "national-raster-download",
+      shiny::downloadButton(
+        "download_country_predictions",
+        "Download national annual predictions rasters",
+        class = "btn-national-raster"
+      )
+    )
+  })
+
+  # Copy the already-precomputed GeoTIFF directly into Shiny's download response.
+  output$download_country_predictions <- shiny::downloadHandler(
+    filename = function() {
+      download <- country_raster_download()
+      shiny::req(
+        is.null(download$error),
+        !is.null(download$data),
+        nrow(download$data) == 1L
+      )
+      download$data$download_name[[1]]
+    },
+    content = function(file) {
+      download <- country_raster_download()
+      if (
+        !is.null(download$error) ||
+          is.null(download$data) ||
+          nrow(download$data) != 1L
+      ) {
+        shiny::showNotification(
+          if (is.null(download$error)) {
+            "National annual predictions are unavailable."
+          } else {
+            download$error
+          },
+          type = "error",
+          duration = 8
+        )
+        stop("National annual predictions are unavailable.", call. = FALSE)
+      }
+      source_path <- download$data$absolute_path[[1]]
+      if (!file.exists(source_path) || !file.copy(source_path, file, overwrite = TRUE)) {
+        shiny::showNotification(
+          "The national prediction raster could not be downloaded.",
+          type = "error",
+          duration = 8
+        )
+        stop("Could not copy the national prediction raster.", call. = FALSE)
+      }
+    },
+    contentType = "image/tiff"
+  )
 
   # Resolve and, if necessary, reproject one model/year raster layer.
   get_raster_layer <- function(model_id, year) {
@@ -670,7 +786,10 @@ server <- function(input, output, session) {
             "Select a country under the “Country profile” drop-down menu to zoom the map and view the country-level model summary."
           ),
           shiny::tags$li("Control the basemap and location labelling."),
-          shiny::tags$li("Save the map currently shown as a .png.")
+          shiny::tags$li("Save the map currently shown as a .png."),
+          shiny::tags$li(
+            "When a country profile is selected, download its annual prediction rasters for the active model."
+          )
         ),
         shiny::p(
           "The data informing the models are from the ",
