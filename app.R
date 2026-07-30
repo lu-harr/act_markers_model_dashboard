@@ -88,9 +88,10 @@ ui <- shiny::fluidPage(
   shiny::tags$head(
     shiny::tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
     shiny::includeCSS(file.path("www", "styles.css")),
-    shiny::includeScript(file.path("www", "html2canvas.min.js")),
-    shiny::includeScript(file.path("www", "html2canvas-browser-bridge.js")),
-    shiny::includeScript(file.path("www", "map-screenshot.js")),
+    # Map PNG export is temporarily disabled while diagnosing cloud deployment.
+    # shiny::includeScript(file.path("www", "html2canvas.min.js")),
+    # shiny::includeScript(file.path("www", "html2canvas-browser-bridge.js")),
+    # shiny::includeScript(file.path("www", "map-screenshot.js")),
     shiny::includeScript(file.path("www", "observation-slider.js"))
   ),
   shiny::div(
@@ -144,10 +145,10 @@ ui <- shiny::fluidPage(
             "labels_on_top", "Map labels on top", value = FALSE, width = "100%"
           )
         ),
-        shiny::actionButton(
-          "download_map", "Save map as PNG",
-          icon = shiny::icon("camera"), class = "btn-screenshot", width = "100%"
-        ),
+        # shiny::actionButton(
+        #   "download_map", "Save map as PNG",
+        #   icon = shiny::icon("camera"), class = "btn-screenshot", width = "100%"
+        # ),
         shiny::uiOutput("country_raster_download_ui")
       ) #,
       # shiny::div(
@@ -786,7 +787,7 @@ server <- function(input, output, session) {
             "Select a country under the “Country profile” drop-down menu to zoom the map and view the country-level model summary."
           ),
           shiny::tags$li("Control the basemap and location labelling."),
-          shiny::tags$li("Save the map currently shown as a .png."),
+            # shiny::tags$li("Save the map currently shown as a .png."),
           shiny::tags$li(
             "When a country profile is selected, download its annual prediction rasters for the active model."
           )
@@ -859,10 +860,10 @@ server <- function(input, output, session) {
     ))
   })
 
-  # Forward client-side screenshot errors through Shiny notifications.
-  shiny::observeEvent(input$screenshot_error, {
-    shiny::showNotification(input$screenshot_error, type = "error", duration = 8)
-  })
+  # Map PNG export is temporarily disabled while diagnosing cloud deployment.
+  # shiny::observeEvent(input$screenshot_error, {
+  #   shiny::showNotification(input$screenshot_error, type = "error", duration = 8)
+  # })
 }
 
 shiny::shinyApp(ui, server)

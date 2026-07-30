@@ -10,15 +10,32 @@ Use R 4.1 or newer. Install the required packages once:
 
 ```r
 install.packages(c(
-  "shiny", "bslib", "leaflet", "terra", "sf", "rnaturalearth",
-  "rnaturalearthdata", "viridisLite", "htmltools", "dplyr"
+  "shiny", "bslib", "leaflet", "terra", "sf",
+  "viridisLite", "htmltools", "dplyr"
 ))
 
 # for IDDO blue-red palette
 devtools::install_github("lu-harr/iddoPal")
 ```
 
-The app uses public basemap tiles and Google Fonts, so those visual features require an internet connection. The pinned `html2canvas` 1.4.1 dependency is bundled under its MIT licence in `www/`, allowing the PNG-export logic itself to load without a CDN.
+The app uses public basemap tiles and Google Fonts, so those visual features require an internet connection. Map PNG export and its bundled `html2canvas` dependency are temporarily disabled while cloud deployment is being diagnosed.
+
+## Download country boundaries
+
+Country boundaries are precomputed so the deployed app does not depend on
+`rnaturalearth` or `rnaturalearthdata`. To rebuild them, install the
+preprocessing-only package and run:
+
+```r
+install.packages("rnaturalearth")
+```
+
+```sh
+Rscript R_preamble/download_country_shapes.R
+```
+
+This downloads the Natural Earth 1:50m countries and writes the filtered
+African boundaries to `data/country_shps/`.
 
 ## Precompute country summaries
 

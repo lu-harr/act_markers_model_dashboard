@@ -1,6 +1,6 @@
 source(file.path( "R", "config.R"), local = FALSE)
 source(file.path( "R", "helpers.R"), local = FALSE)
-assert_packages(c("terra", "sf", "rnaturalearth", "rnaturalearthdata"))
+assert_packages(c("terra", "sf"))
 
 # Build the complete replacement away from the live output directory.
 output_root <- file.path( "outputs", "country_prediction_rasters")

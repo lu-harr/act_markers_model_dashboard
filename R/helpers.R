@@ -72,23 +72,34 @@ load_model_stacks <- function(check_values = TRUE) {
   stacks
 }
 
-# Load the supported country geometries and establish stable ISO3 join keys.
-load_african_countries <- function() {
-  countries <- rnaturalearth::ne_countries(
-    scale = "medium", continent = "Africa", returnclass = "sf"
-  )
+# Validate and standardise the precomputed country geometries used by the app.
+prepare_african_countries <- function(countries) {
   countries <- sf::st_make_valid(countries)
 
-  choose_iso <- function(primary, fallback) {
-    primary <- as.character(primary)
-    fallback <- as.character(fallback)
-    invalid <- is.na(primary) | primary == "" | primary == "-99"
-    primary[invalid] <- fallback[invalid]
-    primary
+  if (all(c("iso3", "country") %in% names(countries))) {
+    countries$country_iso3 <- as.character(countries$iso3)
+    countries$country_name <- as.character(countries$country)
+  } else {
+    required_source_columns <- c("iso_a3", "adm0_a3", "name_long")
+    missing_columns <- setdiff(required_source_columns, names(countries))
+    if (length(missing_columns)) {
+      stop(
+        "Country boundaries are missing required field(s): ",
+        paste(missing_columns, collapse = ", "),
+        ". Rebuild them with R_preamble/download_country_shapes.R.",
+        call. = FALSE
+      )
+    }
+
+    countries$country_iso3 <- as.character(countries$iso_a3)
+    fallback_iso3 <- as.character(countries$adm0_a3)
+    invalid_iso3 <- is.na(countries$country_iso3) |
+      countries$country_iso3 == "" |
+      countries$country_iso3 == "-99"
+    countries$country_iso3[invalid_iso3] <- fallback_iso3[invalid_iso3]
+    countries$country_name <- as.character(countries$name_long)
   }
 
-  countries$country_iso3 <- choose_iso(countries$iso_a3, countries$adm0_a3)
-  countries$country_name <- as.character(countries$name_long)
   countries <- countries[
     !is.na(countries$country_iso3) & grepl("^[A-Z]{3}$", countries$country_iso3),
     c("country_iso3", "country_name", "geometry")
@@ -100,8 +111,24 @@ load_african_countries <- function() {
     duplicates <- unique(countries$country_iso3[duplicated(countries$country_iso3)])
     stop("Duplicate African country ISO3 codes: ", paste(duplicates, collapse = ", "), call. = FALSE)
   }
-  if (!nrow(countries)) stop("No African country boundaries were returned.", call. = FALSE)
+  if (!nrow(countries)) stop("No African country boundaries were loaded.", call. = FALSE)
+  if (is.na(sf::st_crs(countries))) {
+    stop("Country boundaries have no coordinate reference system.", call. = FALSE)
+  }
   sf::st_transform(countries, 4326)
+}
+
+# Load country boundaries from the deployment bundle without network access.
+load_african_countries <- function(path = COUNTRY_SHAPE_PATH) {
+  if (!file.exists(path)) {
+    stop(
+      "Missing precomputed country boundaries: ", path,
+      ". Run Rscript R_preamble/download_country_shapes.R.",
+      call. = FALSE
+    )
+  }
+  countries <- suppressMessages(sf::st_read(path, quiet = TRUE))
+  prepare_african_countries(countries)
 }
 
 # Return the fixed colour domain for the selected model family.

@@ -12,7 +12,7 @@ setwd(project_root)
 
 source(file.path(project_root, "R", "config.R"), local = FALSE)
 source(file.path(project_root, "R", "helpers.R"), local = FALSE)
-assert_packages(c("terra", "sf", "rnaturalearth", "rnaturalearthdata"))
+assert_packages(c("terra", "sf"))
 
 # Write the final tidy grid alongside the model rasters.
 output_path <- file.path(project_root, "outputs", "country_prediction_metadata.csv")

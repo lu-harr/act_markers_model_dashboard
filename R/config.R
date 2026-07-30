@@ -45,9 +45,12 @@ MODEL_CATALOG <- data.frame(
 
 # Packages required when the interactive dashboard starts.
 REQUIRED_PACKAGES <- c(
-  "shiny", "bslib", "leaflet", "terra", "sf", "rnaturalearth",
-  "rnaturalearthdata", "viridisLite", "htmltools", "dplyr"
+  "shiny", "bslib", "leaflet", "terra", "sf",
+  "viridisLite", "htmltools", "dplyr"
 )
+
+# Precomputed Natural Earth country boundaries used by the app at runtime.
+COUNTRY_SHAPE_PATH <- file.path("data", "country_shps", "african_countries.shp")
 
 # Initial camera position; users can zoom out to the unrestricted global map.
 INITIAL_MAP_VIEW <- c(lng = 18, lat = 1, zoom = 3)
