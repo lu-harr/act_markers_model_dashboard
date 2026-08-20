@@ -60,19 +60,77 @@ fill_missing_authors_from_pubmed <- function(data, lookup) {
     dplyr::select(-PubMed_Authors)
 }
 
-# Convert a full comma-separated author list to a compact first-author citation.
-# need to do something clever here to do author lists with no commas ..
-format_first_author <- function(authors) {
-  authors <- trimws(as.character(authors))
-  missing <- is.na(authors) | authors == "" | tolower(authors) == "null"
-  authors <- sub(
-    "([[:space:]]+et al[.]?)+[[:space:]]*$", "", authors,
+# Convert an author field to a compact first-author citation.  The source data
+# contain several export formats: comma/semicolon-delimited lists, lists where
+# each author is separated by a full stop, and (occasionally) a surname and
+# given name split across two full-stop-delimited fields.  Do not split on
+# every full stop: titles and DOI/URL text can follow an author list.
+format_first_author_one <- function(author) {
+  author <- trimws(author)
+  if (is.na(author) || author == "" || tolower(author) == "null") {
+    return(NA_character_)
+  }
+
+  # These are source descriptors or complete collaboration names, rather than
+  # author lists that should be shortened with "et al.".
+  if (grepl("unpublished", author, ignore.case = TRUE, perl = TRUE)) {
+    return("Unpublished")
+  }
+  unchanged_authors <- c(
+    "Programme National de Lutte Contre le Paludisme",
+    "WHO",
+    "Personal communications with Madagascar NMCP",
+    "Jaishree Raman and E8",
+    "Malawi NMCP",
+    "Raman J and E8"
+  )
+  if (tolower(author) %in% tolower(unchanged_authors)) {
+    return(author)
+  }
+
+  author <- sub(
+    "([[:space:]]+et al[.]?)+[[:space:]]*$", "", author,
     ignore.case = TRUE, perl = TRUE
   )
-  first_author <- trimws(sub("[,;].*$", "", authors))
-  citation <- paste0(first_author, " et al.")
-  citation[missing] <- NA_character_
-  citation
+
+  # The reliable citation delimiters take precedence over the heuristics below.
+  if (grepl("[,;]", author, perl = TRUE)) {
+    first_author <- trimws(sub("[,;].*$", "", author, perl = TRUE))
+  } else {
+    pieces <- trimws(strsplit(author, "[.]\\s+", perl = TRUE)[[1]])
+    pieces <- pieces[nzchar(pieces)]
+
+    if (length(pieces) == 0L) {
+      first_author <- author
+    } else if (length(pieces) == 1L) {
+      first_author <- pieces[[1L]]
+    } else if (grepl("(^|[[:space:]])[[:upper:]][.]?$", pieces[[1L]], perl = TRUE) &&
+               length(strsplit(pieces[[2L]], "[[:space:]]+", perl = TRUE)[[1L]]) == 1L) {
+      # A middle initial can look like an author separator after splitting on
+      # full stops: "Melissa D. Conrad".
+      first_author <- paste0(pieces[[1L]], ". ", pieces[[2L]])
+    } else if (grepl("\\band\\b", pieces[[2L]], ignore.case = TRUE, perl = TRUE) &&
+               !grepl("\\b(available|doi|http|https|detection|mutation|mutations|across)\\b",
+                      pieces[[2L]], ignore.case = TRUE, perl = TRUE)) {
+      # E.g. "Akala. Hoseah and Opot. Benjamin and Juma." is a flattened
+      # surname/given-name list; the first author is "Akala Hoseah".
+      first_author <- paste(pieces[[1L]], trimws(sub("\\band\\b.*$", "", pieces[[2L]],
+                                                     ignore.case = TRUE, perl = TRUE)),
+                           sep = " ")
+    } else {
+      # A full name followed by another full-stop-delimited author is the
+      # common long-list form (e.g. "Pedro Rafael Dimbu. Roberta Horth.").
+      first_author <- pieces[[1L]]
+    }
+  }
+
+  first_author <- trimws(gsub("\\s+", " ", first_author, perl = TRUE))
+  if (is.na(first_author) || first_author == "") NA_character_
+  else paste0(first_author, " et al.")
+}
+
+format_first_author <- function(authors) {
+  vapply(as.character(authors), format_first_author_one, character(1L))
 }
 
 # Collapse publication metadata into a deterministic semicolon-delimited field.

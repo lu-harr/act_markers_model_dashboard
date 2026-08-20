@@ -1,3 +1,7 @@
 PROMPT.md
 data
 outputs
+output_raw
+
+seeking_cowboys.R
+R/edit_data.R

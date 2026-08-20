@@ -16,7 +16,7 @@ assert_packages("terra")
 project_root <- getwd()
 input_root <- file.path(project_root, "output_raw")
 output_root <- file.path(project_root, "outputs")
-aggregation_factor <- 2L
+aggregation_factor <- 5L
 
 if (!dir.exists(input_root)) {
   stop("Missing input directory: ", input_root, call. = FALSE)
