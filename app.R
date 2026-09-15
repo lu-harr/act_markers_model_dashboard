@@ -64,13 +64,6 @@ country_choices <- c(
   stats::setNames(countries$country_iso3, countries$country_name)
 )
 
-# CARTO provides a transparent label-only layer that can sit above either basemap.
-label_providers <- list(
-  "CartoDB.PositronNoLabels" = leaflet::providers$CartoDB.PositronOnlyLabels,
-  # bug here ... todo:
-  "OpenStreetMap.Mapnik" = leaflet::providers$CartoDB.PositronOnlyLabels
-)
-
 # Apply the visual theme consistently to inputs, typography, and notifications.
 theme <- bslib::bs_theme(
   version = 5,
@@ -78,8 +71,10 @@ theme <- bslib::bs_theme(
   fg = "#675957",
   primary = "#9D2123",
   secondary = "#D36F5E",
-  base_font = bslib::font_google("DM Sans"),
-  heading_font = bslib::font_google("DM Sans")
+  # Use locally available fonts so deployment startup does not depend on
+  # downloading Google Fonts from the hosting environment.
+  base_font = "Arial",
+  heading_font = "Arial"
 )
 
 # The UI uses a compact control sidebar and a map that fills the remaining area.
@@ -136,14 +131,8 @@ ui <- shiny::fluidPage(
         shiny::uiOutput("country_profile_panel"),
         shiny::selectInput(
           "basemap", "Basemap",
-          choices = c("Light map" = "CartoDB.PositronNoLabels", "Street map" = "OpenStreetMap.Mapnik"),
-          selected = "CartoDB.PositronNoLabels", width = "100%"
-        ),
-        shiny::div(
-          class = "map-label-control",
-          shiny::checkboxInput(
-            "labels_on_top", "Map labels on top", value = FALSE, width = "100%"
-          )
+          choices = c("Street map" = "OpenStreetMap.Mapnik"),
+          selected = "OpenStreetMap.Mapnik", width = "100%"
         ),
         # shiny::actionButton(
         #   "download_map", "Save map as PNG",
@@ -416,7 +405,7 @@ server <- function(input, output, session) {
       leaflet::addMapPane("labels", zIndex = 416) |>
       leaflet::addMapPane("observation-pane", zIndex = 440) |>
       leaflet::addProviderTiles(
-        leaflet::providers$CartoDB.PositronNoLabels,
+        leaflet::providers$OpenStreetMap.Mapnik,
         group = "Basemap"
       ) |>
       leaflet::setView(
@@ -427,32 +416,14 @@ server <- function(input, output, session) {
       leaflet::addScaleBar(position = "bottomleft", options = leaflet::scaleBarOptions(imperial = FALSE))
   })
 
-  # Replace only the basemap; the street option explicitly uses OSM Mapnik.
+  # Replace the basemap if the control is ever extended with more providers.
   shiny::observeEvent(input$basemap, {
-    provider <- switch(
-      input$basemap,
-      "OpenStreetMap.Mapnik" = leaflet::providers$OpenStreetMap.Mapnik,
-      leaflet::providers$CartoDB.PositronNoLabels
-    )
     leaflet::leafletProxy("prediction_map") |>
       leaflet::clearGroup("Basemap") |>
-      leaflet::addProviderTiles(provider, group = "Basemap")
-  }, ignoreInit = TRUE)
-
-  # Optionally redraw a transparent place-label layer above the prediction raster.
-  shiny::observeEvent(list(input$labels_on_top, input$basemap), {
-    proxy <- leaflet::leafletProxy("prediction_map") |>
-      leaflet::clearGroup("Map labels")
-
-    if (isTRUE(input$labels_on_top)) {
-      provider <- label_providers[[input$basemap]]
-      proxy |>
-        leaflet::addProviderTiles(
-          provider,
-          group = "Map labels",
-          options = leaflet::providerTileOptions(pane = "labels", zIndex = 416)
-        )
-    }
+      leaflet::addProviderTiles(
+        leaflet::providers$OpenStreetMap.Mapnik,
+        group = "Basemap"
+      )
   }, ignoreInit = TRUE)
 
   # Replace the raster, legend, and national borders when model or year changes.
@@ -786,7 +757,7 @@ server <- function(input, output, session) {
           shiny::tags$li(
             "Select a country under the “Country profile” drop-down menu to zoom the map and view the country-level model summary."
           ),
-          shiny::tags$li("Control the basemap and location labelling."),
+          shiny::tags$li("Control the basemap."),
             # shiny::tags$li("Save the map currently shown as a .png."),
           shiny::tags$li(
             "When a country profile is selected, download its annual prediction rasters for the active model."

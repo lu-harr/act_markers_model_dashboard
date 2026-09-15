@@ -18,7 +18,7 @@ install.packages(c(
 devtools::install_github("lu-harr/iddoPal")
 ```
 
-The app uses public basemap tiles and Google Fonts, so those visual features require an internet connection. Map PNG export and its bundled `html2canvas` dependency are temporarily disabled while cloud deployment is being diagnosed.
+The app uses public basemap tiles, so the map requires an internet connection. Map PNG export and its bundled `html2canvas` dependency are temporarily disabled while cloud deployment is being diagnosed.
 
 ## Download country boundaries
 
