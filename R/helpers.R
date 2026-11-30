@@ -216,7 +216,7 @@ legend_html <- function(model_label, legend_note, domain, palette, is_k13) {
 load_country_metadata <- function(path, countries) {
   if (!file.exists(path)) {
     stop(
-      "Country metadata is missing. Run: Rscript R_preamble/precompute_country_metadata.R",
+      "Country metadata is missing. Run: Rscript R/precompute_country_metadata.R",
       call. = FALSE
     )
   }

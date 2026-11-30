@@ -1,0 +1,10 @@
+name: act-models
+title: ACT Marker Model Explorer
+username: lu-harr
+account: lu-harr
+server: connect.posit.cloud
+hostUrl: https://api.connect.posit.cloud/v1
+appId: 01a22d19-2151-e8db-15fc-763c37f15141
+bundleId:
+url:
+version: 1

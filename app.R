@@ -4,7 +4,9 @@ source(file.path("R", "helpers.R"), local = FALSE)
 
 # Validate static spatial inputs once at process startup.
 countries <- load_african_countries()
-model_stacks <- load_model_stacks(check_values = TRUE)
+# Runtime startup checks raster structure without scanning every cell. The full
+# value scan is run by R_preamble/check_deployment.R before publishing.
+model_stacks <- load_model_stacks(check_values = FALSE)
 
 # Cache one fixed display domain per model for consistent temporal comparison.
 model_domains <- setNames(vector("list", nrow(MODEL_CATALOG)), MODEL_CATALOG$model_id)
@@ -95,9 +97,8 @@ ui <- shiny::fluidPage(
       class = "control-panel",
       shiny::div(
         class = "brand-block",
-        shiny::div(class = "eyebrow", "MARC SE-AFRICA · MODEL EXPLORER"),
-        shiny::h1("Molecular surveillance data & model predictions"),
-        shiny::p("Explore modelled mutation prevalence across Africa, 2000–2028.")
+        shiny::h1("ACT Marker Model Explorer"),
+        shiny::p("Explore modelled prevalence of mutations associated with artemisinin resistance (ART-R) across Sub-Saharan Africa, 2000-2028.")
       ),
       shiny::div(
         class = "controls",
@@ -129,11 +130,6 @@ ui <- shiny::fluidPage(
           width = "100%"
         ),
         shiny::uiOutput("country_profile_panel"),
-        shiny::selectInput(
-          "basemap", "Basemap",
-          choices = c("Street map" = "OpenStreetMap.Mapnik"),
-          selected = "OpenStreetMap.Mapnik", width = "100%"
-        ),
         # shiny::actionButton(
         #   "download_map", "Save map as PNG",
         #   icon = shiny::icon("camera"), class = "btn-screenshot", width = "100%"
@@ -415,16 +411,6 @@ server <- function(input, output, session) {
       ) |>
       leaflet::addScaleBar(position = "bottomleft", options = leaflet::scaleBarOptions(imperial = FALSE))
   })
-
-  # Replace the basemap if the control is ever extended with more providers.
-  shiny::observeEvent(input$basemap, {
-    leaflet::leafletProxy("prediction_map") |>
-      leaflet::clearGroup("Basemap") |>
-      leaflet::addProviderTiles(
-        leaflet::providers$OpenStreetMap.Mapnik,
-        group = "Basemap"
-      )
-  }, ignoreInit = TRUE)
 
   # Replace the raster, legend, and national borders when model or year changes.
   shiny::observeEvent(list(input$model, input$year), {
@@ -734,7 +720,7 @@ server <- function(input, output, session) {
     )
 
     shiny::showModal(shiny::modalDialog(
-      title = "MARC SE-Africa molecular surveillance model and data dashboard",
+      title = "ACT Marker Model Explorer",
       shiny::div(
         class = "dashboard-info-modal",
         shiny::p(
@@ -757,7 +743,6 @@ server <- function(input, output, session) {
           shiny::tags$li(
             "Select a country under the “Country profile” drop-down menu to zoom the map and view the country-level model summary."
           ),
-          shiny::tags$li("Control the basemap."),
             # shiny::tags$li("Save the map currently shown as a .png."),
           shiny::tags$li(
             "When a country profile is selected, download its annual prediction rasters for the active model."

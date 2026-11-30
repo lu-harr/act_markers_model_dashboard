@@ -1,0 +1,10 @@
+name: act-models
+title: ACT Marker Model Explorer
+username: iddo
+account: iddo
+server: connect.posit.cloud
+hostUrl: https://api.connect.posit.cloud/v1
+appId: 01a22d3a-c12f-33bc-eebb-6456b6fcd1cb
+bundleId:
+url: https://connect.posit.cloud/iddo/content/01a22d3a-c12f-33bc-eebb-6456b6fcd1cb
+version: 1

@@ -42,7 +42,7 @@ African boundaries to `data/country_shps/`.
 From the project root, run:
 
 ```sh
-Rscript R_preamble/precompute_country_metadata.R
+Rscript R/precompute_country_metadata.R
 ```
 
 This validates every model stack and writes `outputs/country_prediction_metadata.csv`. It calculates an area-weighted median using the fraction of each boundary cell covered by the country. Algeria, Egypt, Libya, Morocco, Tunisia, and Western Sahara are deliberately excluded from both the output and the dashboard boundary layer. The calculation reads large raster stacks and can take several minutes.
@@ -57,7 +57,17 @@ From the project root:
 shiny::runApp()
 ```
 
-The dashboard validates all raster stacks and the country-metadata CSV at startup. If the CSV is missing or invalid, predictions still render, but country tooltips report that no prediction is available and the sidebar shows the preprocessing command.
+At startup, the dashboard checks model raster structure (layer count, years, CRS, and values-present metadata) without scanning every raster cell. It loads the precomputed country metadata and national raster manifest. If the country metadata is missing or invalid, map predictions still render, but country profiles show the validation error.
+
+## Check the deployment bundle
+
+Before publishing, run the full data checks from the project root:
+
+```sh
+Rscript R_preamble/check_deployment.R
+```
+
+This scans every model raster for valid values, confirms model raster geometry is consistent, validates the country metadata grid and national raster manifest, checks that all referenced files are present and the recorded file sizes match, and verifies each national raster checksum. It validates the existing precomputed outputs; it does not regenerate them. The full raster value scan can take several minutes.
 
 ## Deploy to Posit Connect
 
@@ -74,9 +84,9 @@ export CONNECT_SERVER="https://connect.example.org"
 export CONNECT_API_KEY="..."
 
 # Optional
-export CONNECT_APP_NAME="marcse-dashboard"       # stable ID reused on redeploys
-export CONNECT_APP_TITLE="MARC SE-Africa molecular surveillance model and data dashboard"
-export CONNECT_VANITY_URL="marcse-dashboard"     # e.g. https://connect.example.org/marcse-dashboard/
+export CONNECT_APP_NAME="act-marker-model-explorer"       # stable ID reused on redeploys
+export CONNECT_APP_TITLE="ACT Marker Model Explorer"
+export CONNECT_VANITY_URL="act-marker-model-explorer"     # e.g. https://connect.example.org/act-marker-model-explorer/
 ```
 
 Then, from the project root:
@@ -87,4 +97,4 @@ Rscript R_preamble/deploy_app.R
 
 The script registers the server/account with `rsconnect` if needed, deploys `app.R` along with `data/` and `outputs/` (the precomputed rasters and CSVs the app reads at startup), and — if `CONNECT_VANITY_URL` is set and available — assigns that path via `connectapi`, since `rsconnect` itself has no vanity URL support. If the requested path is already taken, the deploy still succeeds; the script just leaves the existing content URL unchanged and tells you so.
 
-`.rscignore` excludes `R_preamble/`, `R/edit_data.R`, `README.md`, and `PROMPT.md` from the deployment bundle, since none of them are needed by the running app.
+`.rscignore` excludes `R_preamble/`, `R/edit_data.R`, `README.md`, and `PROMPT.md` from the deployment bundle, since none of them are needed by the running app. Run the deployment check locally before publishing; the check script itself is excluded from the bundle.
