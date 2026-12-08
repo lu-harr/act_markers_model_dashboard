@@ -1,5 +1,11 @@
-source(file.path( "R", "config.R"), local = FALSE)
-source(file.path( "R", "helpers.R"), local = FALSE)
+#!/usr/bin/env Rscript
+
+# This file lives under R/ with app helpers. Keep the expensive preprocessing
+# isolated so sourcing project R files at Shiny startup cannot rebuild rasters.
+if (sys.nframe() == 0L) {
+
+source(file.path("R", "config.R"), local = FALSE)
+source(file.path("R", "helpers.R"), local = FALSE)
 assert_packages(c("terra", "sf"))
 
 # Build the complete replacement away from the live output directory.
@@ -229,3 +235,5 @@ message(
   length(unique(manifest$country_iso3)), " countries to ", output_root, ". ",
   "Skipped ", length(skipped_keys), " all-NA model/country combination(s)."
 )
+
+}
